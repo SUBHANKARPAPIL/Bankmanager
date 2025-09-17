@@ -1,0 +1,164 @@
+import customtkinter as ctk
+from tkinter import messagebox
+import datetime, sqlite3
+
+# --------------------------
+# Database Setup
+# --------------------------
+conn = sqlite3.connect("bank.db")
+cursor = conn.cursor()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS accounts (
+    acc_no TEXT PRIMARY KEY,
+    name TEXT UNIQUE,
+    balance INTEGER
+)
+""")
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    acc_no TEXT,
+    action TEXT,
+    amount INTEGER,
+    date TEXT
+)
+""")
+conn.commit()
+
+
+# --------------------------
+# Bank Manager with SQL
+# --------------------------
+class BankManager:
+    def create_account(self, acc_no, name, balance=0):
+        try:
+            cursor.execute("INSERT INTO accounts (acc_no, name, balance) VALUES (?, ?, ?)",
+                           (acc_no, name, balance))
+            conn.commit()
+            return True, "Account created successfully!"
+        except sqlite3.IntegrityError:
+            return False, "Account number or Name already exists!"
+
+    def deposit(self, acc_no, amount):
+        cursor.execute("SELECT balance FROM accounts WHERE acc_no=?", (acc_no,))
+        data = cursor.fetchone()
+        if not data:
+            return False, "Account not found!"
+        new_balance = data[0] + amount
+        cursor.execute("UPDATE accounts SET balance=? WHERE acc_no=?", (new_balance, acc_no))
+        cursor.execute("INSERT INTO transactions (acc_no, action, amount, date) VALUES (?, ?, ?, ?)",
+                       (acc_no, "Deposit", amount, datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+        conn.commit()
+        return True, f"₹{amount} deposited!"
+
+    def withdraw(self, acc_no, amount):
+        cursor.execute("SELECT balance FROM accounts WHERE acc_no=?", (acc_no,))
+        data = cursor.fetchone()
+        if not data:
+            return False, "Account not found!"
+        if data[0] < amount:
+            return False, "Insufficient balance!"
+        new_balance = data[0] - amount
+        cursor.execute("UPDATE accounts SET balance=? WHERE acc_no=?", (new_balance, acc_no))
+        cursor.execute("INSERT INTO transactions (acc_no, action, amount, date) VALUES (?, ?, ?, ?)",
+                       (acc_no, "Withdraw", amount, datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+        conn.commit()
+        return True, f"₹{amount} withdrawn!"
+
+    def get_balance(self, acc_no):
+        cursor.execute("SELECT balance FROM accounts WHERE acc_no=?", (acc_no,))
+        data = cursor.fetchone()
+        if not data:
+            return None, "Account not found!"
+        return data[0], None
+
+    def get_history(self, acc_no):
+        cursor.execute("SELECT action, amount, date FROM transactions WHERE acc_no=?", (acc_no,))
+        data = cursor.fetchall()
+        if not data:
+            return [], "No transactions found!"
+        return [f"{d[2]} - {d[0]} ₹{d[1]}" for d in data], None
+
+
+# --------------------------
+# GUI Part
+# --------------------------
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("blue")
+
+bank = BankManager()
+root = ctk.CTk()
+root.title("🏦 Bank Manager (SQL)")
+root.geometry("600x400")
+
+acc_no_entry = ctk.CTkEntry(root, placeholder_text="Account Number")
+acc_no_entry.pack(pady=10)
+
+name_entry = ctk.CTkEntry(root, placeholder_text="Name")
+name_entry.pack(pady=10)
+
+amount_entry = ctk.CTkEntry(root, placeholder_text="Amount")
+amount_entry.pack(pady=10)
+
+
+def create_account():
+    acc_no = acc_no_entry.get()
+    name = name_entry.get()
+    if acc_no and name:
+        success, msg = bank.create_account(acc_no, name)
+        messagebox.showinfo("Result", msg)
+    else:
+        messagebox.showwarning("Error", "Enter Account No and Name!")
+
+
+def deposit():
+    acc_no = acc_no_entry.get()
+    try:
+        amt = int(amount_entry.get())
+    except:
+        amt = 0
+    success, msg = bank.deposit(acc_no, amt)
+    messagebox.showinfo("Result", msg)
+
+
+def withdraw():
+    acc_no = acc_no_entry.get()
+    try:
+        amt = int(amount_entry.get())
+    except:
+        amt = 0
+    success, msg = bank.withdraw(acc_no, amt)
+    messagebox.showinfo("Result", msg)
+
+
+def check_balance():
+    acc_no = acc_no_entry.get()
+    balance, msg = bank.get_balance(acc_no)
+    if balance is not None:
+        messagebox.showinfo("Balance", f"Balance: ₹{balance}")
+    else:
+        messagebox.showwarning("Error", msg)
+
+
+def show_history():
+    acc_no = acc_no_entry.get()
+    history, msg = bank.get_history(acc_no)
+    if history:
+        hist_text = "\n".join(history)
+        messagebox.showinfo("History", hist_text)
+    else:
+        messagebox.showwarning("Error", msg)
+
+
+btn_frame = ctk.CTkFrame(root)
+btn_frame.pack(pady=20)
+
+ctk.CTkButton(btn_frame, text="Create Account", command=create_account).grid(row=0, column=0, padx=10)
+ctk.CTkButton(btn_frame, text="Deposit", command=deposit).grid(row=0, column=1, padx=10)
+ctk.CTkButton(btn_frame, text="Withdraw", command=withdraw).grid(row=0, column=2, padx=10)
+ctk.CTkButton(btn_frame, text="Check Balance", command=check_balance).grid(row=1, column=0, padx=10, pady=10)
+ctk.CTkButton(btn_frame, text="History", command=show_history).grid(row=1, column=1, padx=10, pady=10)
+
+root.mainloop()
